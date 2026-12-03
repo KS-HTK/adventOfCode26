@@ -5,6 +5,7 @@
 # ignore any txt files
 *.txt
 *.s*
+*.cookie
 *.ps1
 **/input
 

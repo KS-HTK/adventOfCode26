@@ -10,10 +10,10 @@ def profiler(method):
         return ret
 
     return profiler_method
-    
+
 
 def solve_barcodes(lst: list[list[str]]) -> bool:
-    known = ["?"]*len(lst[0])
+    known = ["?"] * len(lst[0])
     for row in lst:
         for idx, elem in enumerate(row):
             if elem != known[idx] and known[idx] != "?" and elem != "?":
@@ -30,7 +30,7 @@ def part1(content=None) -> str | int:
     for barcode in content:
         len_ = 1
         while True:
-            parts = [barcode[i:i+len_] for i in range(0, len(barcode), len_)]
+            parts = [barcode[i : i + len_] for i in range(0, len(barcode), len_)]
             if solve_barcodes(parts):
                 total += len_
                 break

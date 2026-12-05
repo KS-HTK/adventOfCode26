@@ -15,14 +15,10 @@ def profiler(method):
 # Part 1:
 def part1(content, max_iter) -> str | int:
     squares = 0
-    for (row, col) in content:
+    for row, col in content:
         # iter for square size
-        for size in range(1, max_iter-max(row, col)):
-            if (
-                (row, col+size) in content
-                and (row+size, col) in content
-                and (row+size, col+size) in content
-            ):
+        for size in range(1, max_iter - max(row, col)):
+            if (row, col + size) in content and (row + size, col) in content and (row + size, col + size) in content:
                 squares += 1
     return squares
 
@@ -30,13 +26,13 @@ def part1(content, max_iter) -> str | int:
 # Part 2:
 def part2(content, max_iter) -> str | int:
     squares = part1(content, max_iter)
-    for (row, col) in content:
-        for r_offset in range(1, max_iter-row):
-            for c_offset in range(1, max_iter-col):
+    for row, col in content:
+        for r_offset in range(1, max_iter - row):
+            for c_offset in range(1, max_iter - col):
                 if (
-                    (row+r_offset, col+c_offset) in content
-                    and (row-c_offset, col+r_offset) in content
-                    and (row+r_offset-c_offset, col+c_offset+r_offset) in content
+                    (row + r_offset, col + c_offset) in content
+                    and (row - c_offset, col + r_offset) in content
+                    and (row + r_offset - c_offset, col + c_offset + r_offset) in content
                 ):
                     squares += 1
     return squares

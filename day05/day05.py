@@ -1,8 +1,7 @@
-import functools
 import os
-from time import perf_counter
 from collections.abc import Callable
 from itertools import product
+from time import perf_counter
 
 
 def profiler(method):
@@ -13,21 +12,21 @@ def profiler(method):
         return ret
 
     return profiler_method
-    
+
 
 def parse_buttons(button: str) -> Callable[[int], int]:
     if button == "[bksp]":
-        return lambda x: x//10
+        return lambda x: x // 10
     if button == "[oct]":
         return lambda x: int(oct(x)[2:])
     if button.startswith("[*"):
-        return lambda x: x*int(button[2:-1])
+        return lambda x: x * int(button[2:-1])
     if button.startswith("[/"):
-        return lambda x: x//int(button[2:-1])
+        return lambda x: x // int(button[2:-1])
     if "->" in button:
         return lambda x: int(str(x).replace(button[1], button[4]))
     if button.startswith("["):
-        return lambda x: int(str(x)+button[1:-1])
+        return lambda x: int(str(x) + button[1:-1])
     raise ValueError(f"Unknown button: {button}")
 
 

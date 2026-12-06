@@ -5,7 +5,7 @@ The tasks from 2026 have been solved in [python](https://python.org/).
 
 <!-- AOC TILES BEGIN -->
 <h1 align="center">
-  2026 - 10 ⭐ - Python
+  2026 - 12 ⭐ - Python
 </h1>
 <a href="day01/day01.py">
   <img src=".aoc_tiles/tiles/2026/01.png" width="203px">
@@ -21,5 +21,8 @@ The tasks from 2026 have been solved in [python](https://python.org/).
 </a>
 <a href="day05/day05.py">
   <img src=".aoc_tiles/tiles/2026/05.png" width="203px">
+</a>
+<a href="day06/day06.py">
+  <img src=".aoc_tiles/tiles/2026/06.png" width="203px">
 </a>
 <!-- AOC TILES END -->

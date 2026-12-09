@@ -1,25 +1,31 @@
 import os
-import sys
 from collections import deque
+from collections.abc import Callable
 from itertools import combinations
 from math import comb
 from time import perf_counter
 
-DIRECTIONS = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-OPPOSITE = [1, 0, 3, 2]
-TILE_DIRECTIONS = {
-    "|": {0, 1},
-    "-": {2, 3},
-    "F": {1, 3},
-    "7": {1, 2},
-    "L": {0, 3},
-    "J": {0, 2},
+type Grid = list[list[str]]
+type Position = tuple[int, int]
+type Edge = tuple[int, int]
+
+DIRECTIONS: list[Position] = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+OPPOSITE: list[int] = [1, 0, 3, 2]
+
+TILE_DIRECTIONS: dict[str, frozenset[int]] = {
+    "|": frozenset({0, 1}),
+    "-": frozenset({2, 3}),
+    "F": frozenset({1, 3}),
+    "7": frozenset({1, 2}),
+    "L": frozenset({0, 3}),
+    "J": frozenset({0, 2}),
 }
-DIRECTION_TILE = {frozenset(v): k for k, v in TILE_DIRECTIONS.items()}
+DIRECTION_TILE: dict[frozenset[int], str] = {directions: tile for tile, directions in TILE_DIRECTIONS.items()}
+TILE_TIME: dict[str, int] = {"|": 2, "-": 3, "F": 5, "7": 7, "L": 11, "J": 13}
 
 
-def profiler(method):
-    def profiler_method(*arg, **kw):
+def profiler[**P, R](method: Callable[P, R]) -> Callable[P, R]:
+    def profiler_method(*arg: P.args, **kw: P.kwargs) -> R:
         t = perf_counter()
         ret = method(*arg, **kw)
         print(f"{method.__name__} method took : {perf_counter() - t:.4f} sec")
@@ -28,441 +34,373 @@ def profiler(method):
     return profiler_method
 
 
-def print_map(content):
-    max_ = len(content[0])
-    vals = [x for x in range(-1, max_)]
-    first = [(x // 10) % 10 for x in vals]
-    second = [x % 10 for x in vals]
-
-    print(f"     {''.join([str(x) if x > 0 else ' ' for x in first])}")
-    print(f"     {''.join([str(x) for x in second])}")
-    print(f"{'-' * (max_ + 5)}")
-
-    for num, row in enumerate(content):
-        print(f"{num - 1:3}: {''.join(row)}")
+def connection_status(tile: str, direction: int) -> tuple[bool, bool]:
+    """Return (can_connect, must_connect) for a tile reaching back to its neighbor."""
+    if tile == "#":
+        return False, False
+    if tile == ".":
+        return True, False
+    return OPPOSITE[direction] in TILE_DIRECTIONS[tile], True
 
 
-def neighbor_can_must_connect(tile, ny, nx):
-    match tile:
-        case "#":
-            return False, False
-        case ".":
-            return True, False
-        case "|":
-            return ny != 0, True
-        case "-":
-            return nx != 0, True
-        case "F":
-            return (ny, nx) in [(0, -1), (-1, 0)], True
-        case "7":
-            return (ny, nx) in [(0, 1), (-1, 0)], True
-        case "J":
-            return (ny, nx) in [(0, 1), (1, 0)], True
-        case "L":
-            return (ny, nx) in [(0, -1), (1, 0)], True
-        case _:
-            raise ValueError(f"Invalid tile {tile}")
+def find_tile(content: Grid, y: int, x: int) -> tuple[str, list[int]]:
+    must_connect: list[int] = []
+    can_connect: list[int] = []
 
-
-neighbor_options = [(-1, 0), (1, 0), (0, -1), (0, 1)]
-
-
-def find_tile(content, y, x):
-    must_neighbors = []
-    can_neighbors = []
-    for ny, nx in neighbor_options:
-        can, must = neighbor_can_must_connect(content[y + ny][x + nx], ny, nx)
+    for direction, (dy, dx) in enumerate(DIRECTIONS):
+        can, must = connection_status(content[y + dy][x + dx], direction)
         if can:
-            can_neighbors.append((ny, nx))
+            can_connect.append(direction)
             if must:
-                must_neighbors.append((ny, nx))
+                must_connect.append(direction)
 
-    neighbors = []
-    if len(must_neighbors) > 2:
-        raise ValueError(f"To many connections forced at tile {y, x}")
-    if len(must_neighbors) == 2:
-        neighbors = must_neighbors
-    elif len(can_neighbors) == 2:
-        neighbors = can_neighbors
+    if len(must_connect) > 2:
+        raise ValueError(f"Too many forced connections at {(y, x)}")
 
-    if neighbors:
-        if (-1, 0) in neighbors:
-            if (1, 0) in neighbors:
-                return "|", can_neighbors
-            if (0, 1) in neighbors:
-                return "L", can_neighbors
-            if (0, -1) in neighbors:
-                return "J", can_neighbors
-        elif (1, 0) in neighbors:
-            if (0, 1) in neighbors:
-                return "F", can_neighbors
-            if (0, -1) in neighbors:
-                return "7", can_neighbors
-        elif (0, 1) in neighbors and (0, -1) in neighbors:
-            return "-", can_neighbors
-        else:
-            raise ValueError(f"Unknown neighbors combination: {neighbors}")
-    return ".", can_neighbors
+    if len(must_connect) == 2:
+        directions = must_connect
+    elif len(can_connect) == 2:
+        directions = can_connect
+    else:
+        return ".", can_connect
+
+    return DIRECTION_TILE[frozenset(directions)], can_connect
 
 
-time_lookup = {"|": 2, "-": 3, "F": 5, "7": 7, "L": 11, "J": 13}
-
-
-def calculate_prod_time(content):
-    time = 0
+def calculate_prod_time(content: Grid) -> int:
+    total = 0
     for y in range(1, len(content)):
-        for x in range(1, len(content)):
-            symbol = content[y][x]
-            if symbol == "#" or symbol == ".":
+        for x in range(1, len(content[0])):
+            tile = content[y][x]
+            if tile not in TILE_TIME:
                 continue
-            base_time = time_lookup[symbol]
-            pos_factor = 1
-            pos_factor += y - 1 + (1000 * (x - 1))
-            time += base_time * pos_factor
-    return time
+            total += TILE_TIME[tile] * (1 + (y - 1) + 1000 * (x - 1))
+    return total
 
 
 # Part 1:
-def part1(content=None) -> str | int:
-    revisit = []
+def part1(content: Grid) -> int:
+    pending: deque[Position] = deque()
+
     for y in range(1, len(content)):
         for x in range(1, len(content[0])):
-            if content[y][x] == ".":
-                tile, neighbors = find_tile(content, y, x)
-                if tile == ".":
-                    revisit.append((y, x))
-                    continue
+            if content[y][x] != ".":
+                continue
+            tile, can_connect = find_tile(content, y, x)
+            if tile == ".":
+                pending.append((y, x))
+            else:
                 content[y][x] = tile
 
-    while revisit:
-        y, x = revisit.pop(0)
+    while pending:
+        y, x = pending.popleft()
         if content[y][x] != ".":
             continue
-        tile, neighbors = find_tile(content, y, x)
+
+        tile, can_connect = find_tile(content, y, x)
         if tile == ".":
             continue
+
         content[y][x] = tile
-        for ny, nx in neighbors:
-            if content[y + ny][x + nx] == ".":
-                revisit.append((y + ny, x + nx))
-    # print_map(content)
+        for direction in can_connect:
+            dy, dx = DIRECTIONS[direction]
+            if content[y + dy][x + dx] == ".":
+                pending.append((y + dy, x + dx))
+
     return calculate_prod_time(content)
 
 
-def solve_loop(board):
-    sys.setrecursionlimit(1_000_000)
-
+# Part 2:
+def part2(board: Grid) -> int:
     height, width = len(board), len(board[0])
-    cells = [(y, x) for y in range(height) for x in range(width) if board[y][x] != "#"]
-    cell_id = {pos: i for i, pos in enumerate(cells)}
-    n = len(cells)
+    cells: list[Position] = [(y, x) for y in range(height) for x in range(width) if board[y][x] != "#"]
+    cell_id: dict[Position, int] = {pos: i for i, pos in enumerate(cells)}
+    cell_count = len(cells)
 
-    edges = []
-    edge_id = {}
-    incident = [[] for _ in range(n)]
+    edges: list[Edge] = []
+    edge_id: dict[Edge, int] = {}
+    incident: list[list[int]] = [[] for _ in range(cell_count)]
 
-    for i, (y, x) in enumerate(cells):
+    for cell, (y, x) in enumerate(cells):
         tile = board[y][x]
 
-        for d, (dy, dx) in enumerate(DIRECTIONS):
-            ny, nx = y + dy, x + dx
+        for direction, (dy, dx) in enumerate(DIRECTIONS):
+            if tile != "." and direction not in TILE_DIRECTIONS[tile]:
+                continue
 
+            ny, nx = y + dy, x + dx
             if not (0 <= ny < height and 0 <= nx < width):
                 continue
-            if board[ny][nx] == "#":
+
+            can_connect, _ = connection_status(board[ny][nx], direction)
+            if not can_connect:
                 continue
 
-            if tile != "." and d not in TILE_DIRECTIONS[tile]:
-                continue
-
-            ntile = board[ny][nx]
-            if ntile != "." and OPPOSITE[d] not in TILE_DIRECTIONS[ntile]:
-                continue
-
-            a, b = i, cell_id[(ny, nx)]
-            key = (min(a, b), max(a, b))
-
+            neighbor = cell_id[(ny, nx)]
+            key = (min(cell, neighbor), max(cell, neighbor))
             if key in edge_id:
                 continue
 
             edge_id[key] = len(edges)
             edges.append(key)
-            incident[a].append(edge_id[key])
-            incident[b].append(edge_id[key])
+            incident[cell].append(edge_id[key])
+            incident[neighbor].append(edge_id[key])
 
-    # 0 = unknown, 1 = selected, -1 = forbidden
-    state = [0] * len(edges)
-    selected = [0] * n
-    undecided = [0] * n
+    UNKNOWN, SELECTED, FORBIDDEN = 0, 1, -1
+
+    edge_state: list[int] = [UNKNOWN] * len(edges)
+    chosen_count: list[int] = [0] * cell_count
+    option_count: list[int] = [0] * cell_count
 
     for a, b in edges:
-        undecided[a] += 1
-        undecided[b] += 1
+        option_count[a] += 1
+        option_count[b] += 1
 
-    total_selected = 0
-    trail = []
-    history = []
+    total_chosen = 0
+    edge_trail: list[tuple[int, int]] = []
+    dsu_trail: list[tuple[int, int]] = []
 
-    parent = list(range(n))
-    size = [1] * n
+    parent: list[int] = list(range(cell_count))
+    size: list[int] = [1] * cell_count
 
-    def find(a):
-        while parent[a] != a:
-            a = parent[a]
-        return a
+    def find(cell: int) -> int:
+        while parent[cell] != cell:
+            cell = parent[cell]
+        return cell
 
-    def union(a, b):
-        ra, rb = find(a), find(b)
-
-        if ra == rb:
+    def union(a: int, b: int) -> bool:
+        root_a, root_b = find(a), find(b)
+        if root_a == root_b:
             return False
 
-        if size[ra] < size[rb]:
-            ra, rb = rb, ra
+        if size[root_a] < size[root_b]:
+            root_a, root_b = root_b, root_a
 
-        parent[rb] = ra
-        size[ra] += size[rb]
-        history.append((rb, ra, size[rb]))
+        parent[root_b] = root_a
+        size[root_a] += size[root_b]
+        dsu_trail.append((root_b, root_a))
         return True
 
-    def checkpoint():
-        return len(trail), len(history), total_selected
+    def checkpoint() -> tuple[int, int]:
+        return len(edge_trail), len(dsu_trail)
 
-    def rollback(cp):
-        nonlocal total_selected
+    def rollback(checkpoint_state: tuple[int, int]) -> None:
+        nonlocal total_chosen
 
-        trail_len, history_len, old_total = cp
+        edge_count, dsu_count = checkpoint_state
 
-        while len(trail) > trail_len:
-            e, old, a, old_on_a, old_unk_a, b, old_on_b, old_unk_b = trail.pop()
-            state[e] = old
-            selected[a] = old_on_a
-            undecided[a] = old_unk_a
-            selected[b] = old_on_b
-            undecided[b] = old_unk_b
+        while len(edge_trail) > edge_count:
+            edge, old_state = edge_trail.pop()
+            new_state = edge_state[edge]
+            a, b = edges[edge]
 
-        while len(history) > history_len:
-            rb, ra, old_size = history.pop()
-            parent[rb] = rb
-            size[ra] -= old_size
+            if new_state == SELECTED:
+                chosen_count[a] -= 1
+                chosen_count[b] -= 1
+                total_chosen -= 1
+            elif new_state == UNKNOWN:
+                option_count[a] -= 1
+                option_count[b] -= 1
 
-        total_selected = old_total
+            if old_state == SELECTED:
+                chosen_count[a] += 1
+                chosen_count[b] += 1
+                total_chosen += 1
+            elif old_state == UNKNOWN:
+                option_count[a] += 1
+                option_count[b] += 1
 
-    def set_state(e, new_state):
-        nonlocal total_selected
+            edge_state[edge] = old_state
 
-        a, b = edges[e]
-        old_state = state[e]
+        while len(dsu_trail) > dsu_count:
+            root_b, root_a = dsu_trail.pop()
+            parent[root_b] = root_b
+            size[root_a] -= size[root_b]
 
+    def set_edge_state(edge: int, new_state: int) -> None:
+        nonlocal total_chosen
+
+        old_state = edge_state[edge]
         if old_state == new_state:
             return
 
-        trail.append(
-            (
-                e,
-                old_state,
-                a,
-                selected[a],
-                undecided[a],
-                b,
-                selected[b],
-                undecided[b],
-            )
-        )
+        edge_trail.append((edge, old_state))
+        a, b = edges[edge]
 
-        if old_state == 1:
-            selected[a] -= 1
-            selected[b] -= 1
-            total_selected -= 1
-        elif old_state == 0:
-            undecided[a] -= 1
-            undecided[b] -= 1
+        if old_state == SELECTED:
+            chosen_count[a] -= 1
+            chosen_count[b] -= 1
+            total_chosen -= 1
+        elif old_state == UNKNOWN:
+            option_count[a] -= 1
+            option_count[b] -= 1
 
-        if new_state == 1:
-            selected[a] += 1
-            selected[b] += 1
-            total_selected += 1
-        elif new_state == 0:
-            undecided[a] += 1
-            undecided[b] += 1
+        if new_state == SELECTED:
+            chosen_count[a] += 1
+            chosen_count[b] += 1
+            total_chosen += 1
+        elif new_state == UNKNOWN:
+            option_count[a] += 1
+            option_count[b] += 1
 
-        state[e] = new_state
+        edge_state[edge] = new_state
 
-    def select_edge(e, queue):
-        if state[e] == 1:
+    def select_edge(edge: int, queue: deque[int]) -> bool:
+        if edge_state[edge] == SELECTED:
             return True
-        if state[e] == -1:
+        if edge_state[edge] == FORBIDDEN:
             return False
 
-        a, b = edges[e]
-
-        if selected[a] >= 2 or selected[b] >= 2:
+        a, b = edges[edge]
+        if chosen_count[a] >= 2 or chosen_count[b] >= 2:
             return False
 
         closes_cycle = find(a) == find(b)
 
-        # A cycle is only allowed if it is the final edge of the single loop.
-        if closes_cycle and total_selected + 1 != n:
+        # A cycle is only valid if it is the final edge of the single loop.
+        if closes_cycle and total_chosen + 1 != cell_count:
             return False
 
-        set_state(e, 1)
-
+        set_edge_state(edge, SELECTED)
         if not closes_cycle:
             union(a, b)
 
-        queue.append(a)
-        queue.append(b)
+        queue.extend((a, b))
         return True
 
-    def forbid_edge(e, queue):
-        if state[e] == -1:
+    def forbid_edge(edge: int, queue: deque[int]) -> bool:
+        if edge_state[edge] == FORBIDDEN:
             return True
-        if state[e] == 1:
+        if edge_state[edge] == SELECTED:
             return False
 
-        a, b = edges[e]
-        set_state(e, -1)
-        queue.append(a)
-        queue.append(b)
+        a, b = edges[edge]
+        set_edge_state(edge, FORBIDDEN)
+        queue.extend((a, b))
         return True
 
-    def propagate(queue):
+    def propagate(queue: deque[int]) -> bool:
         while queue:
-            c = queue.popleft()
-            chosen = selected[c]
-            possible = undecided[c]
+            cell = queue.popleft()
+            chosen = chosen_count[cell]
+            possible = option_count[cell]
 
             if chosen > 2 or chosen + possible < 2:
                 return False
 
             if chosen == 2:
-                for e in incident[c]:
-                    if state[e] == 0 and not forbid_edge(e, queue):
+                for edge in incident[cell]:
+                    if edge_state[edge] == UNKNOWN and not forbid_edge(edge, queue):
                         return False
             elif chosen + possible == 2:
-                for e in incident[c]:
-                    if state[e] == 0 and not select_edge(e, queue):
+                for edge in incident[cell]:
+                    if edge_state[edge] == UNKNOWN and not select_edge(edge, queue):
                         return False
 
         return True
 
-    # Force every already-known tile to use its two directions.
-    queue = deque()
+    # Fix the edges of every already-known tile, then propagate all cells.
+    queue: deque[int] = deque()
+    for cell, (y, x) in enumerate(cells):
+        if board[y][x] == ".":
+            continue
+        for edge in incident[cell]:
+            if edge_state[edge] == UNKNOWN and not select_edge(edge, queue):
+                raise ValueError("Invalid fixed tile")
 
-    for c, (y, x) in enumerate(cells):
-        if board[y][x] != ".":
-            for e in incident[c]:
-                if state[e] == 0 and not select_edge(e, queue):
-                    raise ValueError("fixed tile cannot connect")
-
-    queue.extend(range(n))
-
+    queue.extend(range(cell_count))
     if not propagate(queue):
-        raise ValueError("degree propagation failed")
+        raise ValueError("Degree propagation failed")
 
-    def choose_cell():
-        best_cell = None
-        best_count = None
+    def choose_cell() -> tuple[int | None, int | None]:
+        best_cell: int | None = None
+        best_choice_count: int | None = None
 
-        for c in range(n):
-            if undecided[c] == 0:
+        for cell in range(cell_count):
+            if option_count[cell] == 0:
                 continue
 
-            need = 2 - selected[c]
+            needed = 2 - chosen_count[cell]
+            if needed < 0 or needed > option_count[cell]:
+                return cell, None
 
-            if need < 0 or need > undecided[c]:
-                return c, None
-
-            choices = comb(undecided[c], need)
-
-            if choices > 1 and (best_count is None or choices < best_count):
-                best_cell = c
-                best_count = choices
-
-                if best_count == 2:
+            choice_count = comb(option_count[cell], needed)
+            if choice_count > 1 and (best_choice_count is None or choice_count < best_choice_count):
+                best_cell = cell
+                best_choice_count = choice_count
+                if best_choice_count == 2:
                     break
 
-        return best_cell, best_count
+        return best_cell, best_choice_count
 
-    def search():
-        if total_selected == n:
-            return all(degree == 2 for degree in selected)
+    def search() -> bool:
+        if total_chosen == cell_count:
+            return True
 
-        c, choices = choose_cell()
-
-        if c is None or choices is None:
+        cell, choice_count = choose_cell()
+        if cell is None or choice_count is None:
             return False
 
-        candidates = [e for e in incident[c] if state[e] == 0]
-        need = 2 - selected[c]
+        candidates = [edge for edge in incident[cell] if edge_state[edge] == UNKNOWN]
+        needed = 2 - chosen_count[cell]
 
-        for combination in combinations(candidates, need):
-            cp = checkpoint()
-            branch_queue = deque()
+        for combination in combinations(candidates, needed):
+            checkpoint_state = checkpoint()
+            branch_queue: deque[int] = deque()
             chosen = set(combination)
-            ok = True
+            valid = True
 
-            for e in chosen:
-                if not select_edge(e, branch_queue):
-                    ok = False
+            for edge in chosen:
+                if not select_edge(edge, branch_queue):
+                    valid = False
                     break
 
-            if ok:
-                for e in candidates:
-                    if e not in chosen and not forbid_edge(e, branch_queue):
-                        ok = False
+            if valid:
+                for edge in candidates:
+                    if edge not in chosen and not forbid_edge(edge, branch_queue):
+                        valid = False
                         break
 
-            if ok and propagate(branch_queue):
-                if total_selected == n:
-                    if all(degree == 2 for degree in selected):
-                        return True
-                elif search():
-                    return True
+            if valid and propagate(branch_queue) and (total_chosen == cell_count or search()):
+                return True
 
-            rollback(cp)
+            rollback(checkpoint_state)
 
         return False
 
     if not search():
-        raise ValueError("no single-loop repair found")
+        raise ValueError("No single-loop repair found")
 
     # Convert the selected edges back into tile characters.
-    for c, (y, x) in enumerate(cells):
-        dirs = set()
-
-        for e in incident[c]:
-            if state[e] != 1:
+    for cell, (y, x) in enumerate(cells):
+        directions: set[int] = set()
+        for edge in incident[cell]:
+            if edge_state[edge] != SELECTED:
                 continue
 
-            a, b = edges[e]
-            other = b if a == c else a
+            a, b = edges[edge]
+            other = b if a == cell else a
             oy, ox = cells[other]
-            dirs.add(DIRECTIONS.index((oy - y, ox - x)))
+            directions.add(DIRECTIONS.index((oy - y, ox - x)))
 
-        board[y][x] = DIRECTION_TILE[frozenset(dirs)]
+        board[y][x] = DIRECTION_TILE[frozenset(directions)]
 
     return calculate_prod_time(board)
 
 
-# Part 1:
-def part2(content=None) -> str | int:
-    return solve_loop(content)
-
-
-def get_input():
+def get_input() -> Grid:
     with open(os.path.dirname(os.path.realpath(__file__)) + "/input", "r", encoding="utf-8") as f:
         content = [s.strip() for s in f.read().rstrip().split("\n")]
-        map_ = [[c for c in l] for l in content]
-        # add blocker around all tiles:
-        map_ = [["#", *l, "#"] for l in map_]
+        map_ = [[c for c in line] for line in content]
+        # Add a blocker around all tiles:
+        map_ = [["#", *line, "#"] for line in map_]
         map_.append(["#"] * len(map_[0]))
         map_.insert(0, ["#"] * len(map_[0]))
     return map_
 
 
 @profiler
-def solve():
+def solve() -> None:
     content = get_input()
     print(f"Part 1: {part1(content)}")
     print(f"Part 2: {part2(content)}")

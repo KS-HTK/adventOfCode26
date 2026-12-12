@@ -38,3 +38,5 @@ The tasks from 2026 have been solved in [python](https://python.org/).
   <img src=".aoc_tiles/tiles/2026/10.png" width="203px">
 </a>
 <!-- AOC TILES END -->
+
+[AoC Tiles](https://github.com/LiquidFun/aoc_tiles) by LiquidFun
